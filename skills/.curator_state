@@ -1,9 +1,9 @@
 {
-  "last_report_path": "/data/data/com.termux/files/home/.hermes20/logs/curator/20261205-130425",
-  "last_run_at": "2026-12-05T13:04:25.353787+00:00",
-  "last_run_duration_seconds": 3.159319,
-  "last_run_summary": "auto: 71 marked stale; llm: skipped (consolidation off)",
+  "last_report_path": "/data/data/com.termux/files/home/.hermes20/logs/curator/20261228-151308",
+  "last_run_at": "2026-12-28T15:13:08.902471+00:00",
+  "last_run_duration_seconds": 2.934052,
+  "last_run_summary": "auto: 32 marked stale; llm: skipped (consolidation off)",
   "last_run_summary_shown_at": null,
   "paused": false,
-  "run_count": 7
+  "run_count": 8
 }
