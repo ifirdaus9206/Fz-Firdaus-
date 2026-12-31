@@ -395,6 +395,17 @@ that is correct and required while the lock is held; only the repeated popping i
 "N sessions" count is the number of open Termux terminal sessions, not a leak.
 
 
+17. **One kill wave can leave TWO tunnel trees — keep only the supervised one.** After keeper logged
+    `BUNUH runsv yatim … (pokok lama)`, `ps -eo pid,ppid,etime,args | grep cloudflared` showed two
+    `cloudflared` processes on the same port: one under `runsvdir → runsv hermes-dash-tunnel →
+    dash_tunnel.sh`, and one whose parent was `PID 1`. Both serve, both can rewrite the endpoint file,
+    and whichever started last wins the URL — so `dashboard_url.txt` / `KONSOL-URL.txt` may point at
+    the doomed copy. Identify by `ppid` (keep the tree rooted at runsvdir), `kill` the PPID-1 tree,
+    then prove all three: exactly one `cloudflared` left, the URL in the endpoint file equals the last
+    hostname in the tunnel log (`grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' … | tail -1`), and
+    `curl` of it answers `200`. Quote the process count too — removing the duplicate took this device
+    from 34 back to 28, safely under the Android ~32 ceiling (pitfall 12).
+
 ## Pitfalls lanjutan: proses, supervisor, had Android
 
 9. **Jangan percaya `pgrep -x` atau `pgrep -f` untuk kira proses runit.** Binari Termux

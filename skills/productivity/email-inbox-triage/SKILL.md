@@ -121,6 +121,13 @@ python scripts/email_fetch.py save --uid 32681 --tag klien
 Setup walkthrough for the App Password itself — what the user taps, which Google mails arrive
 right after, and the revoke path: `references/gmail-app-password-setup.md`.
 
+Other re-runnable scripts in this skill:
+
+| Script | Use |
+|---|---|
+| `scripts/verify_email_cron.py` | ad-hoc behaviour proof for the autosort wrappers (retry shim + FakeIMAP) |
+| `scripts/monitor_cron_cycles.py` | watch the next N ticks of a job from `executions.db`, then print status + log tails — run it as a background process, not a new cron job |
+
 ## Pitfalls
 
 - **`import email.utils` explicitly.** `email.message_from_bytes` gives you `msg` fine, but
@@ -170,12 +177,50 @@ right after, and the revoke path: `references/gmail-app-password-setup.md`.
   `timed out` / `Connection reset` as retryable, break out on any other error, and only send the
   Telegram alert after the last attempt — log line carries `(cubaan N/3)`. Success stays silent; the
   single 21:00 digest is the only routine message the user wants.
+- **The retryable list must include `ConnectionAbortedError` / `Errno 103`.** Verified 2026-12-30: a
+  run died mid-`FETCH` with `ConnectionAbortedError: [Errno 103] Software caused connection abort`
+  (traceback through `ssl.py` `read()`). Because the wrapper's case pattern only listed
+  `gaierror|No address associated|Temporary failure|timed out|Connection reset`, it gave up and
+  alerted at attempt 1/3 — while a manual run 3 minutes later completed cleanly in 60 s. Add
+  `*Connection aborted*|*Errno 103*|*EOF occurred*` to the retryable branch, and have the retry open a
+  **fresh login** (`connect()` again): an `IMAP4_SSL` whose `read()` aborted is not reusable.
+- **One cron writer per mailbox — two IMAP jobs on the same account collide.** This account had a
+  10-minute job (`email_auto.sh`) and a 15-minute job (`email_autosort.sh`) both calling
+  `autosort.py`; every 30 minutes (LCM of 10 and 15) they fired in the same second and opened two
+  concurrent Gmail sessions doing hundreds of sequential per-UID header fetches. Gmail throttles
+  concurrent sessions and the socket aborts mid-run. Prove the collision before touching schedules:
+  `ps -eo pid,etime,args | grep -E "autosort.py|export_files.py"` during a tick shows both side by
+  side. Fix: keep exactly one job that does apply + export + kerja and pause the duplicate
+  (`cronjob action='pause'`) instead of shortening both intervals.
+- **Per-UID `FETCH` on 400–800 messages over mobile data is the real fragility.** One round trip per
+  uid means hundreds of round trips on one connection; any Android doze/swap stall aborts the whole
+  run. Keep `--max` small (≤400) and always bound with `--days N` so a run stays short:
+  `apply --days 3 --max 400` took ~3 s on an empty inbox and ~60 s with body export, while
+  `apply --max 800` with no window is what aborted.
+- **A cron alert is a diagnosis task, not a cue to rerun.** Read
+  `references/cron-job-failure-triage.md` first — it carries the triage order for *any* Hermes script
+  job: `cronjob action='list'` grouping, `~/.hermes20/cron/executions.db` `status='unknown'` (= killed
+  mid-run), `cron/output/<job_id>/` transcripts, keeper/gateway restart correlation, schedule-collision
+  proof via `ps`, and the timing check that separates "broken code" from "environmental kill".
+- **`autosort.py` grows its own log without bound.** Both cron wrappers write into
+  `~/vault/email-inbox/_autosort.log` because the module appends every classified line on each
+  `apply`; it reached **58 MB** at ~5 MB/day. Keep the per-run listing out of the long-lived log (log
+  only rows that were actually moved, plus the `## … RINGKASAN` header), cap `--max`, and rotate the
+  big file into `~/.hermes20/backups/` — don't delete it unattended. `rotate_logs.sh` now takes an
+  env-overridable extra root (`ROTATE_EXTRA`, default `~/vault/email-inbox`, 2 MB ceiling, gzip to
+  `backups/` **then** truncate); test the change on a temp dir, never on the live folder.
+- **Keep the ad-hoc verification harness on disk.** Deleting a green harness after the run makes the
+  runtime treat the change as unverified again (the deleted script stays on the changed-path list).
+  Leave `hermes-verify-<topic>.py` + its `.out.txt` beside the evidence, say they are retained on
+  purpose, and offer removal as a numbered option.
 - **Hermes cron scripts must be a real file directly inside `~/.hermes20/scripts/`.** An absolute
   path and even a symlink are rejected (`Script path escapes the scripts directory via traversal`).
   Put a two-line wrapper there (`exec bash "$HOME/vault/email-inbox/auto.sh"`) and keep the logic
   in the project dir. Never `write_file` to a path in `scripts/` that is a symlink — the write
   follows the link and overwrites the *target* (that is how `auto.sh` became a self-exec loop
-  during this build). `ls -l` the script before wiring the cron.
+  during this build). `ls -l` the script before wiring the cron. Related: `write_file` does not
+  normalise `..`, so `…/scripts/../vault/…` silently creates a stray tree — always pass the resolved
+  absolute path and check `resolved_path` / `ls -l`.
 
 ## Reporting (this user)
 

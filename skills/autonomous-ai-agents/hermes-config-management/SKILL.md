@@ -83,6 +83,29 @@ hermes config get fallback_providers
 `hermes config edit` also exists but is interactive — avoid it in automated sessions.
 `hermes config set` alone cannot express nested lists; that is why the YAML path is needed.
 
+## Slash commands the owner types are config keys in disguise
+
+`/footer`, `/verbose`, `/model` … are handled by the CLI/gateway dispatcher, never by a tool an agent
+can call. When the owner writes *"jalankan /footer"*, translate it to the key that handler writes:
+
+```bash
+hermes config set display.runtime_footer.enabled true      # == /footer on
+```
+
+Then read it back from the file (the write guard applies to the agent, not to `hermes config`):
+
+```bash
+python3 -c "import yaml,pathlib;d=yaml.safe_load((pathlib.Path.home()/'.hermes20/config.yaml').read_text()) or {};print((d.get('display') or {}).get('runtime_footer'))"
+# {'enabled': True}
+```
+
+Find the mapping when it isn't obvious: `grep -rn "footer" tools/hermes-source/gateway/slash_commands.py`
+and read which key the handler `atomic_config_write`s. `/footer status` also reports the field list
+(`model, context_pct, cwd` by default) and per-platform overrides under
+`display.platforms.<platform>.runtime_footer` — config-only, the command never writes those. Say the
+footer shows on **new** turns/sessions, and that `hermes config set` is the agent path because a slash
+command cannot be run from inside a turn.
+
 ## Fallback chain schema
 
 Top-level key, either a single mapping or a list of mappings:

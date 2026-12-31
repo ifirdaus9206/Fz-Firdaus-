@@ -11,9 +11,9 @@ for i in 1 2 3; do
   RC=$?
   [ "$RC" -eq 0 ] && break
   case "$OUT" in
-    *gaierror*|*"No address associated"*|*"Temporary failure"*|*"timed out"*|*"Connection reset"*)
+    *gaierror*|*"No address associated"*|*"Temporary failure"*|*"timed out"*|*"Connection reset"*|*ConnectionAborted*|*"Errno 103"*|*"connection abort"*|*"EOF occurred"*|*"Too many simultaneous"*)
       if [ "$i" -lt 3 ]; then
-        sleep 60
+        sleep 20
         continue
       fi
       ;;
